@@ -446,9 +446,7 @@ public final class SubsurfaceGestureRecognizer: @unchecked Sendable {
     public func reset() {
         processingLock.withLock {
             if phase == .began || phase == .changed || phase == .determining {
-                if let event = makeEndEvent(reason: .cancelled, activeFingerCount: previousActiveFingerCount) {
-                    continuation?.yield(event)
-                }
+                continuation?.yield(makeEndEvent(reason: .cancelled, activeFingerCount: previousActiveFingerCount))
             }
             resetState()
             boundSource = nil
@@ -538,28 +536,26 @@ public final class SubsurfaceGestureRecognizer: @unchecked Sendable {
         }
     }
 
+    /// Makes the event that ends the current gesture, which is `.unresolvedEnded` when no
+    /// gesture kind has been resolved.
     private func makeEndEvent(
         reason: SubsurfaceGestureEvent.GestureEndReason,
         activeFingerCount: Int
-    ) -> SubsurfaceGestureEvent? {
-        guard gestureKind != nil else { return nil }
-
-        guard let lastCentroid, let lastDistance, let lastAngle else { return nil }
-        return makeEvent(
-            phase: .ended(reason),
-            centroid: lastCentroid,
-            distance: lastDistance,
-            angle: lastAngle,
-            now: Date.timeIntervalSinceReferenceDate,
-            fingerCount: activeFingerCount
-        )
-    }
-
-    private func makeEndEvent(
-        reason: SubsurfaceGestureEvent.GestureEndReason
-    ) -> SubsurfaceGestureEvent? {
-        guard gestureKind == nil else { return nil }
-        return .unresolvedEnded(reason)
+    ) -> SubsurfaceGestureEvent {
+        guard gestureKind != nil,
+              let lastCentroid, let lastDistance, let lastAngle,
+              let event = makeEvent(
+                  phase: .ended(reason),
+                  centroid: lastCentroid,
+                  distance: lastDistance,
+                  angle: lastAngle,
+                  now: Date.timeIntervalSinceReferenceDate,
+                  fingerCount: activeFingerCount
+              )
+        else {
+            return .unresolvedEnded(reason)
+        }
+        return event
     }
 
     private func resetState() {
