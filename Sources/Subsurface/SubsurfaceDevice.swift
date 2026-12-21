@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import IOKit
 import os
 import Scribe
 
@@ -61,7 +62,7 @@ public final class SubsurfaceDevice: @unchecked Sendable {
         /// Magic Trackpad, Magic Trackpad 2, Magic Trackpad 3
         static let magicTrackpadFamilies: Set<Int> = [128, 129, 130]
 
-        init(familyID: Int?, isBuiltIn: Bool) {
+        init(familyID: Int?, isBuiltIn: Bool, primaryUsagePage: Int? = nil, primaryUsage: Int? = nil) {
             switch familyID {
             // Built-in trackpads:
             // 98, 99, 100: older MacBooks
@@ -86,6 +87,10 @@ public final class SubsurfaceDevice: @unchecked Sendable {
             // through MultitouchSupport; see `touchscreen`
             case 2 where isBuiltIn:
                 self = .touchscreen
+            // Unknown families that identify as a HID touchscreen are classified as one, so a new
+            // touchscreen family isn't mistaken for a trackpad that never sends frames
+            case _ where primaryUsagePage == kHIDPage_Digitizer && primaryUsage == kHIDUsage_Dig_TouchScreen:
+                self = .touchscreen
             default:
                 self = .other
             }
@@ -105,12 +110,20 @@ public final class SubsurfaceDevice: @unchecked Sendable {
         self.deviceRef = deviceRef
 
         let isBuiltIn = MTDeviceIsBuiltIn?(deviceRef) ?? false
+        let service = MTDeviceGetService?(deviceRef) ?? IO_OBJECT_NULL
         var familyID: Int32 = 0
-        if let MTDeviceGetFamilyID, MTDeviceGetFamilyID(deviceRef, &familyID) == noErr {
-            self.kind = Kind(familyID: Int(familyID), isBuiltIn: isBuiltIn)
+        let resolvedFamilyID: Int? = if let MTDeviceGetFamilyID, MTDeviceGetFamilyID(deviceRef, &familyID) == noErr {
+            Int(familyID)
         } else {
-            self.kind = Kind(familyID: nil, isBuiltIn: isBuiltIn)
+            nil
         }
+        self.kind = Kind(
+            familyID: resolvedFamilyID,
+            isBuiltIn: isBuiltIn,
+            primaryUsagePage: Self.registryProperty("PrimaryUsagePage", of: service) as? Int,
+            primaryUsage: Self.registryProperty("PrimaryUsage", of: service) as? Int
+        )
+        self.productName = Self.registryProperty("Product", of: service) as? String
 
         var deviceID: UInt64 = 0
         if let MTDeviceGetDeviceID, MTDeviceGetDeviceID(deviceRef, &deviceID) == noErr {
@@ -489,15 +502,50 @@ public final class SubsurfaceDevice: @unchecked Sendable {
         return serial as String
     }
 
+    // MARK: - IORegistry
+
+    /// The raw IORegistry product name, resolved once so it stays readable after the device is removed.
+    ///
+    /// Useful for identifying a device, but not for display: built-in devices report names like
+    /// "Apple Internal Keyboard / Trackpad" or internal codenames like "Kiwi". Use `name` instead.
+    public let productName: String?
+
+    /// The IORegistry transport, such as "USB", "Bluetooth" or "FIFO" (built-in)
+    public var transport: String? {
+        registryProperty("Transport") as? String
+    }
+
+    /// The user's trackpad gesture settings from the IORegistry, read live so they follow System Settings
+    public var multitouchPreferences: [String: Any]? {
+        registryProperty("MultitouchPreferences") as? [String: Any]
+    }
+
+    /// Looks up `key` on this device's IORegistry service, then on its ancestors
+    public func registryProperty(_ key: String) -> Any? {
+        Self.registryProperty(key, of: service ?? IO_OBJECT_NULL)
+    }
+
+    private static func registryProperty(_ key: String, of service: io_service_t) -> Any? {
+        guard service != IO_OBJECT_NULL else { return nil }
+        return IORegistryEntrySearchCFProperty(
+            service,
+            kIOServicePlane,
+            key as CFString,
+            kCFAllocatorDefault,
+            IOOptionBits(kIORegistryIterateRecursively | kIORegistryIterateParents)
+        )
+    }
+
     /// Thanks  to https://github.com/KrishKrosh/OpenMultitouchSupport
     public var name: String {
+        let familyString = familyID.map(String.init) ?? "nil"
         switch kind {
         case .magicMouse:
             return "Magic Mouse"
         case .trackpad:
             return Kind.magicTrackpadFamilies.contains(familyID ?? 0) ? "Magic Trackpad" : "MacBook Trackpad"
         case .touchscreen:
-            return "MacBook Pro Display"
+            return familyID == 2 ? "MacBook Pro Display" : "\(productName ?? "Touchscreen") (familyID: \(familyString))"
         case .other:
             break
         }
@@ -508,14 +556,14 @@ public final class SubsurfaceDevice: @unchecked Sendable {
             return "Touch Bar"
 
         default:
-            let familyString = familyID.map(String.init) ?? "nil"
             // Touch Bar is very wide and narrow (>1000 width, <100 height)
             if let surfaceDimensions = sensorSurfaceDimensions,
                surfaceDimensions.width > 1000, surfaceDimensions.height < 100 {
                 return "Unknown Touch Bar (familyID: \(familyString))"
             }
 
-            return "Unknown Device (familyID: \(familyString))"
+            // The product name may be a codename, so keep the family ID alongside it for debugging
+            return "\(productName ?? "Unknown Device") (familyID: \(familyString))"
         }
     }
 
