@@ -30,6 +30,7 @@ public final class SubsurfaceDevice: @unchecked Sendable {
         var stream: AsyncStream<MTPathEvent>?
         var continuation: AsyncStream<MTPathEvent>.Continuation?
     }
+
     /// Lock for the path-callback stream pair, mirroring `contactState`.
     let pathState = OSAllocatedUnfairLock<PathEventState>(initialState: .init())
 

@@ -10,8 +10,8 @@ import Foundation
 /// Lightweight multicast hub for broadcasting values into independent `AsyncStream`s.
 final class AsyncBroadcastHub<Value: Sendable>: @unchecked Sendable {
     private struct Subscriber {
-        let yield: @Sendable (Value) -> Void
-        let finish: () -> Void
+        let yield: @Sendable (Value) -> ()
+        let finish: () -> ()
     }
 
     private let lock = NSLock()
@@ -78,7 +78,7 @@ final class AsyncBroadcastHub<Value: Sendable>: @unchecked Sendable {
 
     private func snapshotAndRemoveAllSubscribers() -> [Subscriber] {
         lock.lock()
-        let subscribers = Array(self.subscribers.values)
+        let subscribers = Array(subscribers.values)
         self.subscribers.removeAll()
         lock.unlock()
         return subscribers

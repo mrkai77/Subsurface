@@ -183,7 +183,7 @@ public final class SubsurfaceGestureRecognizer: @unchecked Sendable {
             self.continuation = continuation
 
             // Wakes the timer when a deadline is armed while it is idle
-            let (timerWakeups, timerWakeupContinuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+            let (timerWakeups, timerWakeupContinuation) = AsyncStream<()>.makeStream(bufferingPolicy: .bufferingNewest(1))
 
             // Don't inherit a low caller priority, which throttles recognition when the system is busy
             let timerTask = Task(priority: .userInitiated) { [weak self] in

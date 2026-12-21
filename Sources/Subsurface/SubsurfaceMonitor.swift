@@ -43,7 +43,7 @@ public final class SubsurfaceMonitor: @unchecked Sendable {
     private static let wakeRebuildDelay: TimeInterval = 2
 
     private let notificationQueue = DispatchQueue(label: "com.MrKai77.subsurface.monitor", qos: .userInteractive)
-    private let queueKey = DispatchSpecificKey<Void>()
+    private let queueKey = DispatchSpecificKey<()>()
 
     // State below is only accessed on `notificationQueue`
     private var notifyPort: IONotificationPortRef?
