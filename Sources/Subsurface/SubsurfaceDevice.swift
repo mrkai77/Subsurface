@@ -22,7 +22,12 @@ public final class SubsurfaceDevice: @unchecked Sendable {
         /// lock is held so that frames and the final zero-contact frame stay ordered.
         var handler: (@Sendable ([MTContact]) -> ())?
         var isCallbackRegistered = false
+        /// Whether the last delivered frame had no contacts, so repeated empty frames can be dropped
+        var lastFrameWasEmpty = true
+        /// Cleared once a frame arrives whose records don't look like `MTContact`s
+        var isLayoutRecognized = true
     }
+
     /// Lock guarding the contact stream pair. The C frame callback fires on a
     /// framework thread, while register/unregister can run on any caller thread.
     let contactState = OSAllocatedUnfairLock<ContactState>(initialState: .init())
@@ -648,6 +653,11 @@ public final class SubsurfaceDevice: @unchecked Sendable {
         return stream
     }
 
+    /// Indicates whether this device's contact records match `MTContact`, which a macOS update could break
+    public var isContactLayoutRecognized: Bool {
+        contactState.withLock { $0.isLayoutRecognized }
+    }
+
     /// Delivers every contact frame synchronously to `handler`, in order, followed by a
     /// zero-contact frame when the device is stopped. Used by ``SubsurfaceMonitor``.
     @discardableResult
@@ -749,6 +759,7 @@ public final class SubsurfaceDevice: @unchecked Sendable {
             state.stream = nil
             state.handler = nil
             state.isCallbackRegistered = false
+            state.lastFrameWasEmpty = true
             return removed
         }
         guard let removed else { return }
@@ -805,9 +816,23 @@ let contactFrameCallback: MTFrameCallbackFunctionWithRefcon = { _, dataPtr, numT
     )
     let touchesCopy = Array(touches)
 
-    device.contactState.withLock { state in
+    let layoutBecameUnrecognized = device.contactState.withLock { state -> Bool in
+        if touchesCopy.isEmpty, state.lastFrameWasEmpty { return false }
+        state.lastFrameWasEmpty = touchesCopy.isEmpty
+
+        var layoutBecameUnrecognized = false
+        if state.isLayoutRecognized, !touchesCopy.allSatisfy(\.hasPlausibleLayout) {
+            state.isLayoutRecognized = false
+            layoutBecameUnrecognized = true
+        }
+
         state.handler?(touchesCopy)
         _ = state.continuation?.yield(touchesCopy)
+        return layoutBecameUnrecognized
+    }
+
+    if layoutBecameUnrecognized {
+        device.log.error("Contact records from \(device.name) don't match MTContact's layout")
     }
 }
 

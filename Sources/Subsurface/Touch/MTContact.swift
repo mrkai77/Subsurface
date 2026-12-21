@@ -58,6 +58,20 @@ public struct MTContact: Identifiable, Equatable {
     /// The density of this touch. Ranges from 0 (no touch), 1 (normal-range touch), or higher for a higher-pressured touch.
     public let density: Float
 
+    /// Byte stride of one record in MultitouchSupport's contact frames, which this struct mirrors
+    static let recordStride = 96
+
+    /// Indicates whether this record holds values MultitouchSupport can produce.
+    /// A record read with the wrong layout almost never does.
+    var hasPlausibleLayout: Bool {
+        let plausiblePosition: ClosedRange<Float> = -1...2
+        let position = normalizedVector.position
+        return MTContactState(rawValue: _contactState) != nil
+            && timestamp.isFinite
+            && plausiblePosition.contains(position.x)
+            && plausiblePosition.contains(position.y)
+    }
+
     /// Internal initializer for testing purposes. Accessible via `@testable import Subsurface`.
     init(
         frame: Int32 = 0,
