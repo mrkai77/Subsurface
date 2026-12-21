@@ -331,15 +331,26 @@ public final class SubsurfaceDevice: @unchecked Sendable {
                 log.warn("Failed to load MTActuatorGetSystemActuationsEnabled")
                 return true
             }
-            return MTActuatorGetSystemActuationsEnabled(deviceRef)
+            guard let actuatorRef else { return false }
+            return MTActuatorGetSystemActuationsEnabled(actuatorRef)
         }
         set {
             guard let MTActuatorSetSystemActuationsEnabled else {
                 log.warn("Failed to load MTActuatorSetSystemActuationsEnabled")
                 return
             }
-            _ = MTActuatorSetSystemActuationsEnabled(deviceRef, newValue)
+            guard let actuatorRef else { return }
+            _ = MTActuatorSetSystemActuationsEnabled(actuatorRef, newValue)
         }
+    }
+
+    /// The device's actuator, owned by the device (Get rule), or `nil` if it has none
+    private var actuatorRef: MTActuatorRef? {
+        guard let MTDeviceGetMTActuator else {
+            log.warn("Failed to load MTDeviceGetMTActuator")
+            return nil
+        }
+        return MTDeviceGetMTActuator(deviceRef)
     }
 
     /// Indicates whether the device driver is ready and fully initialized
