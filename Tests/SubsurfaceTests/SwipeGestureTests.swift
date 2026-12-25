@@ -11,13 +11,13 @@ import Testing
 struct SwipeGestureTests {
     @Test("Swipe gesture emits began then changed when sliding right")
     func swipeRight() {
-        let recognizer = SubsurfaceGestureRecognizer(fingerCount: 2)
+        let recognizer = ContactFactory.recognizer(fingerCount: 2)
 
         let origin = ContactFactory.twoFingers(p1: (x: 0.3, y: 0.5), p2: (x: 0.4, y: 0.5))
         let result1 = recognizer.process(contacts: origin)
         #expect(result1?.phase == .determining)
 
-        // Move centroid past minimumSwipeTranslation (0.08): centroid goes from 0.35 to 0.45
+        // Move centroid past minimumSwipeDistance (1.5 mm): centroid goes from 35 mm to 45 mm
         let moved = ContactFactory.twoFingers(p1: (x: 0.4, y: 0.5), p2: (x: 0.5, y: 0.5))
         let result2 = recognizer.process(contacts: moved)
         #expect(result2 != nil)
@@ -42,12 +42,12 @@ struct SwipeGestureTests {
 
     @Test("Swipe gesture emits correct angle for upward movement")
     func swipeUp() {
-        let recognizer = SubsurfaceGestureRecognizer(fingerCount: 2)
+        let recognizer = ContactFactory.recognizer(fingerCount: 2)
 
         let origin = ContactFactory.twoFingers(p1: (x: 0.4, y: 0.3), p2: (x: 0.5, y: 0.3))
         _ = recognizer.process(contacts: origin)
 
-        // Move centroid upward past threshold (0.08): centroid y goes 0.3 to 0.4.
+        // Move centroid upward past threshold (1.5 mm): centroid y goes 30 mm to 40 mm.
         // MT is y-up, so a pure upward translation gives angle +π/2.
         let moved = ContactFactory.twoFingers(p1: (x: 0.4, y: 0.4), p2: (x: 0.5, y: 0.4))
         let result = recognizer.process(contacts: moved)
@@ -62,7 +62,7 @@ struct SwipeGestureTests {
 
     @Test("Swipe is not triggered below minimum translation threshold")
     func swipeBelowThreshold() {
-        let recognizer = SubsurfaceGestureRecognizer(fingerCount: 2)
+        let recognizer = ContactFactory.recognizer(fingerCount: 2)
 
         let origin = ContactFactory.twoFingers(p1: (x: 0.5, y: 0.5), p2: (x: 0.6, y: 0.5))
         _ = recognizer.process(contacts: origin)
@@ -74,7 +74,7 @@ struct SwipeGestureTests {
 
     @Test("Unresolved gesture emits lifted when active finger count drops")
     func unresolvedGestureEndsOnLift() {
-        let recognizer = SubsurfaceGestureRecognizer(fingerCount: 2)
+        let recognizer = ContactFactory.recognizer(fingerCount: 2)
 
         let origin = ContactFactory.twoFingers(p1: (x: 0.5, y: 0.5), p2: (x: 0.6, y: 0.5))
         _ = recognizer.process(contacts: origin)
@@ -89,7 +89,7 @@ struct SwipeGestureTests {
 
     @Test("Breaking contacts do not keep unresolved gesture alive")
     func breakingContactsEndUnresolvedGesture() {
-        let recognizer = SubsurfaceGestureRecognizer(fingerCount: 2)
+        let recognizer = ContactFactory.recognizer(fingerCount: 2)
 
         let origin = ContactFactory.twoFingers(p1: (x: 0.5, y: 0.5), p2: (x: 0.6, y: 0.5))
         _ = recognizer.process(contacts: origin)
@@ -109,7 +109,7 @@ struct SwipeGestureTests {
 
     @Test("Backward motion continues gesture with decreasing distance")
     func backwardMotionContinues() {
-        let recognizer = SubsurfaceGestureRecognizer(fingerCount: 2)
+        let recognizer = ContactFactory.recognizer(fingerCount: 2)
 
         // Origin
         let origin = ContactFactory.twoFingers(p1: (x: 0.3, y: 0.5), p2: (x: 0.4, y: 0.5))
@@ -125,7 +125,7 @@ struct SwipeGestureTests {
         let changed1 = recognizer.process(contacts: step2)
         if case let .swipe(swipe) = changed1 {
             #expect(swipe.phase == .changed)
-            #expect(swipe.distance > 0.1)
+            #expect(swipe.distance > 15)
         }
 
         // Pull back left -> still .changed, distance decreases, no reset (centroid 0.45)
@@ -133,7 +133,7 @@ struct SwipeGestureTests {
         let changed2 = recognizer.process(contacts: reverse)
         if case let .swipe(swipe) = changed2 {
             #expect(swipe.phase == .changed)
-            #expect(swipe.distance < 0.1) // Closer to origin
+            #expect(swipe.distance < 15) // Closer to origin
         } else {
             Issue.record("Expected .changed on reversal, got \(String(describing: changed2))")
         }
@@ -141,7 +141,7 @@ struct SwipeGestureTests {
 
     @Test("Swipe keeps tracking when finger count stays >= 2")
     func panStaysWithMoreFingers() {
-        let recognizer = SubsurfaceGestureRecognizer(fingerCount: 2)
+        let recognizer = ContactFactory.recognizer(fingerCount: 2)
 
         let origin = ContactFactory.twoFingers(p1: (x: 0.3, y: 0.5), p2: (x: 0.4, y: 0.5))
         _ = recognizer.process(contacts: origin)
@@ -167,7 +167,7 @@ struct SwipeGestureTests {
 
     @Test("Swipe ends when finger count drops below 2")
     func panEndsWhenFingersLifted() {
-        let recognizer = SubsurfaceGestureRecognizer(fingerCount: 2)
+        let recognizer = ContactFactory.recognizer(fingerCount: 2)
 
         let origin = ContactFactory.twoFingers(p1: (x: 0.3, y: 0.5), p2: (x: 0.4, y: 0.5))
         _ = recognizer.process(contacts: origin)
@@ -188,7 +188,7 @@ struct SwipeGestureTests {
 
     @Test("Two-finger recognizer does not activate after a finger-count decrease")
     func doesNotActivateFromFingerCountDecrease() {
-        let recognizer = SubsurfaceGestureRecognizer(fingerCount: 2)
+        let recognizer = ContactFactory.recognizer(fingerCount: 2)
 
         let threeFinger = [
             ContactFactory.contact(x: 0.3, y: 0.5, finger: .index, hand: .right, id: 1),
@@ -212,7 +212,7 @@ struct SwipeGestureTests {
 
     @Test("Swipe ends on finger count change when exact-count tracking is required")
     func panEndsOnFingerCountChangeWhenExactCountRequired() {
-        let recognizer = SubsurfaceGestureRecognizer(
+        let recognizer = ContactFactory.recognizer(
             fingerCount: 3,
             requiresExactFingerCountToContinue: true
         )

@@ -9,7 +9,7 @@ import CoreGraphics
 
 /// A gesture event emitted by a ``SubsurfaceGestureRecognizer``.
 public enum SubsurfaceGestureEvent: Sendable {
-    /// Correct finger count detected, but gesture type not yet determined.
+    /// Correct finger count detected, but gesture type not yet determined. The centroid is in millimetres from the surface's bottom-left corner.
     case determining(centroid: CGPoint, fingerCount: Int)
     /// Touches ended before the recognizer resolved a concrete gesture kind.
     case unresolvedEnded(GestureEndReason)
@@ -55,21 +55,21 @@ public enum SubsurfaceGestureEvent: Sendable {
         /// The current phase of this gesture.
         public let phase: SubsurfaceGesturePhase
 
-        /// Translation from the gesture's origin point, in normalized coordinates.
+        /// Translation from the gesture's origin point, in millimetres.
         public let translation: CGPoint
 
-        /// Estimated velocity of the centroid, in normalized units per second.
+        /// Estimated velocity of the centroid, in millimetres per second.
         public let velocity: CGPoint
 
-        /// Average position of all active fingers, normalized to `0...1`.
+        /// Average position of all active fingers, in millimetres from the surface's bottom-left corner.
         public let centroid: CGPoint
 
-        /// Angle from the gesture origin, in radians. MT uses y-up coordinates,
+        /// Physical angle from the gesture origin, in radians. MT uses y-up coordinates,
         /// so 0 points right, pi/2 up, and -pi/2 down. Positive is counterclockwise,
         /// matching the rotation event convention.
         public let angle: CGFloat
 
-        /// Euclidean distance from the gesture origin, in normalized coordinates.
+        /// Euclidean distance from the gesture origin, in millimetres.
         public let distance: CGFloat
 
         /// Number of active fingers in this gesture.
@@ -81,17 +81,17 @@ public enum SubsurfaceGestureEvent: Sendable {
         /// The current phase of this gesture.
         public let phase: SubsurfaceGesturePhase
 
-        /// Current inter-finger distance, normalized to trackpad space (0...1).
+        /// Current inter-finger distance, in millimetres.
         public let distance: CGFloat
 
-        /// Inter-finger distance captured at `.began`, normalized to trackpad space.
+        /// Inter-finger distance captured when the gesture's finger count settled, in millimetres.
         /// Constant for the duration of one gesture stroke.
         public let originDistance: CGFloat
 
-        /// Rate of inter-finger distance change, in normalized units per second.
+        /// Rate of inter-finger distance change, in millimetres per second.
         public let velocity: CGFloat
 
-        /// Midpoint between fingers, normalized to `0...1`.
+        /// Midpoint between fingers, in millimetres from the surface's bottom-left corner.
         public let centroid: CGPoint
 
         /// Number of active fingers in this gesture.
@@ -111,7 +111,7 @@ public enum SubsurfaceGestureEvent: Sendable {
         /// Rate of rotation change, in radians per second.
         public let velocity: CGFloat
 
-        /// Midpoint between the reference fingers, normalized to `0...1`.
+        /// Midpoint between the reference fingers, in millimetres from the surface's bottom-left corner.
         public let centroid: CGPoint
 
         /// Number of active fingers in this gesture.

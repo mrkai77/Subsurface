@@ -11,7 +11,7 @@ import Testing
 struct RotateGestureTests {
     @Test("Rotation detected when fingers orbit around centroid")
     func rotationDetected() {
-        let recognizer = SubsurfaceGestureRecognizer(fingerCount: 2)
+        let recognizer = ContactFactory.recognizer(fingerCount: 2)
 
         let origin = ContactFactory.twoFingers(p1: (x: 0.3, y: 0.5), p2: (x: 0.7, y: 0.5))
         _ = recognizer.process(contacts: origin)
@@ -38,7 +38,7 @@ struct RotateGestureTests {
 
     @Test("Clockwise rotation produces negative angle")
     func clockwiseRotation() {
-        let recognizer = SubsurfaceGestureRecognizer(fingerCount: 2)
+        let recognizer = ContactFactory.recognizer(fingerCount: 2)
 
         let origin = ContactFactory.twoFingers(p1: (x: 0.3, y: 0.5), p2: (x: 0.7, y: 0.5))
         _ = recognizer.process(contacts: origin)
@@ -64,7 +64,7 @@ struct RotateGestureTests {
 
     @Test("Small rotation below threshold does not trigger")
     func rotationBelowThreshold() {
-        let recognizer = SubsurfaceGestureRecognizer(fingerCount: 2)
+        let recognizer = ContactFactory.recognizer(fingerCount: 2)
 
         let origin = ContactFactory.twoFingers(p1: (x: 0.3, y: 0.5), p2: (x: 0.7, y: 0.5))
         _ = recognizer.process(contacts: origin)
@@ -85,7 +85,7 @@ struct RotateGestureTests {
 
     @Test("Rotation is ignored when excluded from recognized gesture types")
     func rotationExcluded() {
-        let recognizer = SubsurfaceGestureRecognizer(
+        let recognizer = ContactFactory.recognizer(
             fingerCount: 2,
             recognizedGestureTypes: [.swipe, .magnify]
         )

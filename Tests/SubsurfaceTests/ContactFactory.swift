@@ -5,6 +5,7 @@
 //  Created by Kai Azim on 2026-04-05.
 //
 
+import CoreGraphics
 @testable import Subsurface
 
 /// Factory for creating `MTContact` instances in tests.
@@ -16,9 +17,11 @@ enum ContactFactory {
         finger: MTContactFinger? = .index,
         hand: MTContactHand? = .right,
         id: Int32 = 0,
-        contactState: MTContactState = .touching
+        contactState: MTContactState = .touching,
+        timestamp: Double = 0
     ) -> MTContact {
         MTContact(
+            timestamp: timestamp,
             id: id,
             contactState: contactState,
             finger: finger,
@@ -39,6 +42,30 @@ enum ContactFactory {
             contact(x: p1.x, y: p1.y, finger: .index, hand: .right, id: 1),
             contact(x: p2.x, y: p2.y, finger: .middle, hand: .right, id: 2)
         ]
+    }
+
+    /// Creates one right-hand contact per point, all sharing a frame timestamp.
+    static func fingers(_ points: [(x: Float, y: Float)], timestamp: Double = 0) -> [MTContact] {
+        let fingers: [MTContactFinger] = [.index, .middle, .ring, .pinky, .thumb]
+        return points.enumerated().map { index, point in
+            contact(x: point.x, y: point.y, finger: fingers[index % fingers.count], hand: .right, id: Int32(index + 1), timestamp: timestamp)
+        }
+    }
+
+    /// Creates a recognizer on a 100 × 100 mm surface, so normalized offsets × 100 are millimetres, with no swipe settle delay.
+    static func recognizer(
+        fingerCount: Int = 2,
+        recognizedGestureTypes: SubsurfaceGestureTypes = .all,
+        requiresExactFingerCountToContinue: Bool = false
+    ) -> SubsurfaceGestureRecognizer {
+        let recognizer = SubsurfaceGestureRecognizer(
+            fingerCount: fingerCount,
+            recognizedGestureTypes: recognizedGestureTypes,
+            requiresExactFingerCountToContinue: requiresExactFingerCountToContinue
+        )
+        recognizer.surfaceSize = CGSize(width: 100, height: 100)
+        recognizer.minimumSwipeSettleTime = 0
+        return recognizer
     }
 
     /// Creates a palm contact (finger is nil).

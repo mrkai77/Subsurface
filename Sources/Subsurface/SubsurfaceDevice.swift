@@ -5,6 +5,7 @@
 //  Created by Kai Azim on 2026-01-31.
 //
 
+import CoreGraphics
 import Foundation
 import IOKit
 import os
@@ -135,6 +136,16 @@ public final class SubsurfaceDevice: @unchecked Sendable {
             self.deviceID = deviceID
         } else {
             self.deviceID = nil
+        }
+
+        var surfaceWidth: Int32 = 0
+        var surfaceHeight: Int32 = 0
+        self.surfaceSize = if let MTDeviceGetSensorSurfaceDimensions,
+                              MTDeviceGetSensorSurfaceDimensions(deviceRef, &surfaceWidth, &surfaceHeight) == noErr,
+                              surfaceWidth > 0, surfaceHeight > 0 {
+            CGSize(width: CGFloat(surfaceWidth) / 100, height: CGFloat(surfaceHeight) / 100)
+        } else {
+            nil
         }
     }
 
@@ -449,6 +460,12 @@ public final class SubsurfaceDevice: @unchecked Sendable {
 
     /// The unique device identifier, resolved once so it stays readable after the device is removed
     public let deviceID: UInt64?
+
+    /// The touch surface's physical size in millimetres, resolved once, or `nil` when the device doesn't report it
+    public let surfaceSize: CGSize?
+
+    /// The surface size assumed when a device doesn't report one: a built-in MacBook Pro trackpad, in millimetres
+    public static let fallbackSurfaceSize = CGSize(width: 119.6, height: 72.0)
 
     /// The device's firmware version
     public var version: Int? {

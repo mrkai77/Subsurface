@@ -11,14 +11,14 @@ import Testing
 struct InactivityTests {
     @Test("Inactivity timeout emits ended event via AsyncStream")
     func inactivityEndsGesture() async {
-        let recognizer = SubsurfaceGestureRecognizer(fingerCount: 2)
+        let recognizer = ContactFactory.recognizer(fingerCount: 2)
         recognizer.inactivityTimeout = .milliseconds(100)
 
         let contactStream = AsyncStream<[MTContact]> { continuation in
             let origin = ContactFactory.twoFingers(p1: (x: 0.3, y: 0.5), p2: (x: 0.4, y: 0.5))
             continuation.yield(origin)
 
-            // Move past minimumSwipeTranslation (0.08) to trigger .began
+            // Move past minimumSwipeDistance (1.5 mm) to trigger .began
             let moved = ContactFactory.twoFingers(p1: (x: 0.4, y: 0.5), p2: (x: 0.5, y: 0.5))
             continuation.yield(moved)
         }
@@ -42,7 +42,7 @@ struct InactivityTests {
 
     @Test("Determining gesture timeout emits unresolved timedOut event")
     func inactivityEndsUnresolvedGesture() async {
-        let recognizer = SubsurfaceGestureRecognizer(fingerCount: 2)
+        let recognizer = ContactFactory.recognizer(fingerCount: 2)
         recognizer.inactivityTimeout = .milliseconds(100)
 
         let contactStream = AsyncStream<[MTContact]> { continuation in
@@ -69,7 +69,7 @@ struct InactivityTests {
 
     @Test("Reset clears recognizer state")
     func resetClearsState() {
-        let recognizer = SubsurfaceGestureRecognizer(fingerCount: 2)
+        let recognizer = ContactFactory.recognizer(fingerCount: 2)
 
         let origin = ContactFactory.twoFingers(p1: (x: 0.3, y: 0.5), p2: (x: 0.4, y: 0.5))
         _ = recognizer.process(contacts: origin)

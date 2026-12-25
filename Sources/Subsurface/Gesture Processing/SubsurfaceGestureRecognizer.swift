@@ -92,14 +92,30 @@ public final class SubsurfaceGestureRecognizer: @unchecked Sendable {
     /// Gesture kinds that this recognizer is allowed to resolve.
     public var recognizedGestureTypes: SubsurfaceGestureTypes
 
-    /// Minimum centroid translation (normalized) to trigger a swipe gesture.
-    public var minimumSwipeTranslation: CGFloat = 0.08
+    /// Minimum centroid travel in millimetres to trigger a swipe gesture.
+    ///
+    /// Defaults to macOS's own threshold for the finger count passed at initialization;
+    /// see ``defaultMinimumSwipeDistance(fingerCount:)``. Changing ``requiredFingerCount`` later doesn't recompute it.
+    public var minimumSwipeDistance: CGFloat
 
-    /// Minimum inter-finger distance delta (normalized) to trigger a magnify gesture.
-    public var minimumMagnificationDistance: CGFloat = 0.1
+    /// How long, in seconds of contact-frame time, the required fingers must be down before a swipe can begin.
+    ///
+    /// Defaults to macOS's own delay for the finger count passed at initialization;
+    /// see ``defaultMinimumSwipeSettleTime(fingerCount:)``; changing ``requiredFingerCount`` later doesn't recompute it.
+    /// Magnify and rotation aren't delayed.
+    public var minimumSwipeSettleTime: TimeInterval
+
+    /// Minimum inter-finger distance change in millimetres to trigger a magnify gesture.
+    public var minimumMagnificationDistance: CGFloat = 5
 
     /// Minimum inter-finger angle change (radians) to trigger a rotation gesture.
     public var minimumRotation: CGFloat = 0.15
+
+    /// The touch surface's physical size in millimetres, used to measure contacts that don't come from a device.
+    ///
+    /// Frames from a ``SubsurfaceMonitor`` or ``SubsurfaceDevice`` are measured on that device's own surface
+    /// when it reports one.
+    public var surfaceSize: CGSize = SubsurfaceDevice.fallbackSurfaceSize
 
     /// Duration of inactivity before the gesture is automatically ended.
     public var inactivityTimeout: Duration = .milliseconds(250)
@@ -110,6 +126,7 @@ public final class SubsurfaceGestureRecognizer: @unchecked Sendable {
     private var originCentroid: CGPoint?
     private var originDistance: CGFloat?
     private var originAngle: CGFloat?
+    private var originTimestamp: Double?
 
     private var lastCentroid: CGPoint?
     private var lastDistance: CGFloat?
@@ -120,6 +137,13 @@ public final class SubsurfaceGestureRecognizer: @unchecked Sendable {
 
     /// The device the current touch sequence is bound to, when fed from a monitor
     private var boundSource: ObjectIdentifier?
+
+    /// The surface size reported by the device feeding the current frames, if any
+    private var boundSurfaceSize: CGSize?
+
+    private var activeSurfaceSize: CGSize {
+        boundSurfaceSize ?? surfaceSize
+    }
 
     /// When the current gesture times out. Checked by one long-lived timer task per event stream.
     private var inactivityDeadline: ContinuousClock.Instant?
@@ -145,6 +169,22 @@ public final class SubsurfaceGestureRecognizer: @unchecked Sendable {
         self.recognizedGestureTypes = recognizedGestureTypes
         self.requiresExactFingerCountToContinue = requiresExactFingerCountToContinue
         self.disallowActivationFromFingerCountDecrease = disallowActivationFromFingerCountDecrease
+        self.minimumSwipeDistance = Self.defaultMinimumSwipeDistance(fingerCount: fingerCount)
+        self.minimumSwipeSettleTime = Self.defaultMinimumSwipeSettleTime(fingerCount: fingerCount)
+    }
+
+    /// macOS starts two-finger scrolls after about 1.5 mm and three- and four-finger swipes after about 3 mm.
+    public static func defaultMinimumSwipeDistance(fingerCount: Int) -> CGFloat {
+        fingerCount <= 2 ? 1.5 : 3
+    }
+
+    /// macOS waits 3, 4 and 6 frames at 125 Hz after two, three and four or more fingers settle.
+    public static func defaultMinimumSwipeSettleTime(fingerCount: Int) -> TimeInterval {
+        switch fingerCount {
+        case ...2: 0.020
+        case 3: 0.028
+        default: 0.044
+        }
     }
 
     /// Creates an `AsyncStream` of gesture events from a ``SubsurfaceMonitor``.
@@ -154,7 +194,7 @@ public final class SubsurfaceGestureRecognizer: @unchecked Sendable {
     /// monitor also emits when a device is removed or rebuilt).
     public func events(from monitor: SubsurfaceMonitor) -> AsyncStream<SubsurfaceGestureEvent> {
         events(from: monitor.contacts()) { device, contacts in
-            (ObjectIdentifier(device), contacts)
+            (ObjectIdentifier(device), contacts, device.surfaceSize)
         }
     }
 
@@ -162,7 +202,8 @@ public final class SubsurfaceGestureRecognizer: @unchecked Sendable {
     ///
     /// Convenience for monitoring a single device directly.
     public func events(from device: SubsurfaceDevice) -> AsyncStream<SubsurfaceGestureEvent> {
-        events(from: device.contactFrames())
+        let surfaceSize = device.surfaceSize
+        return events(from: device.contactFrames()) { contacts in (nil, contacts, surfaceSize) }
     }
 
     /// Creates an `AsyncStream` of gesture events by processing a raw contact stream.
@@ -170,14 +211,15 @@ public final class SubsurfaceGestureRecognizer: @unchecked Sendable {
     /// The recognizer handles palm filtering, finger count validation, gesture disambiguation,
     /// and inactivity timeouts internally.
     public func events(from contactStream: AsyncStream<[MTContact]>) -> AsyncStream<SubsurfaceGestureEvent> {
-        events(from: contactStream) { contacts in (nil, contacts) }
+        events(from: contactStream) { contacts in (nil, contacts, nil) }
     }
 
     /// Shared event pipeline. `frame` maps each element to its source device (`nil` for a
-    /// single-source stream, which skips device binding) and contacts.
-    private func events<Element: Sendable>(
+    /// single-source stream, which skips device binding), contacts, and the source's surface
+    /// size in millimetres (`nil` to use ``surfaceSize``).
+    func events<Element: Sendable>(
         from frames: AsyncStream<Element>,
-        frame: @escaping @Sendable (Element) -> (source: ObjectIdentifier?, contacts: [MTContact])
+        frame: @escaping @Sendable (Element) -> (source: ObjectIdentifier?, contacts: [MTContact], surfaceSize: CGSize?)
     ) -> AsyncStream<SubsurfaceGestureEvent> {
         AsyncStream { continuation in
             self.continuation = continuation
@@ -206,8 +248,8 @@ public final class SubsurfaceGestureRecognizer: @unchecked Sendable {
             let task = Task(priority: .userInitiated) { [weak self] in
                 for await element in frames {
                     guard let self, !Task.isCancelled else { break }
-                    let (source, contacts) = frame(element)
-                    guard let result = handle(contacts: contacts, from: source) else { continue }
+                    let (source, contacts, surfaceSize) = frame(element)
+                    guard let result = handle(contacts: contacts, from: source, surfaceSize: surfaceSize) else { continue }
 
                     if result.armedDeadline {
                         timerWakeupContinuation.yield()
@@ -226,6 +268,7 @@ public final class SubsurfaceGestureRecognizer: @unchecked Sendable {
                         defer {
                             resetState()
                             boundSource = nil
+                            boundSurfaceSize = nil
                             inactivityDeadline = nil
                         }
                         guard phase == .began || phase == .changed || phase == .determining else { return nil }
@@ -247,6 +290,7 @@ public final class SubsurfaceGestureRecognizer: @unchecked Sendable {
                 processingLock.withLock {
                     resetState()
                     boundSource = nil
+                    boundSurfaceSize = nil
                     inactivityDeadline = nil
                 }
             }
@@ -257,7 +301,8 @@ public final class SubsurfaceGestureRecognizer: @unchecked Sendable {
     /// Returns `nil` when the frame is ignored.
     private func handle(
         contacts: [MTContact],
-        from source: ObjectIdentifier?
+        from source: ObjectIdentifier?,
+        surfaceSize: CGSize?
     ) -> (event: SubsurfaceGestureEvent?, armedDeadline: Bool)? {
         processingLock.withLock {
             if let source {
@@ -275,8 +320,12 @@ public final class SubsurfaceGestureRecognizer: @unchecked Sendable {
 
                 if activeCount == 0 {
                     boundSource = nil
+                    boundSurfaceSize = nil
                 }
             }
+
+            // Accepted frames all come from the bound device, so its size measures the whole sequence
+            boundSurfaceSize = surfaceSize
 
             let armedDeadline = inactivityDeadline == nil
             inactivityDeadline = .now + inactivityTimeout
@@ -292,6 +341,7 @@ public final class SubsurfaceGestureRecognizer: @unchecked Sendable {
 
             inactivityDeadline = nil
             boundSource = nil
+            boundSurfaceSize = nil
 
             var event: SubsurfaceGestureEvent?
             if phase == .began || phase == .changed || phase == .determining {
@@ -355,15 +405,18 @@ public final class SubsurfaceGestureRecognizer: @unchecked Sendable {
             return nil
         }
 
-        let centroid = SubsurfaceContactFilter.centroid(of: filtered)
-        let distance = SubsurfaceContactFilter.maxInterFingerDistance(of: filtered)
-        let angle = SubsurfaceContactFilter.interFingerAngle(of: filtered) ?? 0
+        let surfaceSize = activeSurfaceSize
+        let centroid = SubsurfaceContactFilter.centroid(of: filtered, in: surfaceSize)
+        let distance = SubsurfaceContactFilter.maxInterFingerDistance(of: filtered, in: surfaceSize)
+        let angle = SubsurfaceContactFilter.interFingerAngle(of: filtered, in: surfaceSize) ?? 0
+        let frameTimestamp = filtered.first?.timestamp ?? 0
         let now = Date.timeIntervalSinceReferenceDate
 
         guard let originCentroid, let originDistance, let originAngle else {
             originCentroid = centroid
             originDistance = distance
             originAngle = angle
+            originTimestamp = frameTimestamp
             lastCentroid = centroid
             lastDistance = distance
             lastAngle = angle
@@ -381,7 +434,9 @@ public final class SubsurfaceGestureRecognizer: @unchecked Sendable {
             gestureKind = .magnify
         } else if recognizedGestureTypes.contains(.rotation), abs(angleDelta) > minimumRotation {
             gestureKind = .rotation
-        } else if recognizedGestureTypes.contains(.swipe), translation > minimumSwipeTranslation {
+        } else if recognizedGestureTypes.contains(.swipe),
+                  translation > minimumSwipeDistance,
+                  frameTimestamp - (originTimestamp ?? frameTimestamp) >= minimumSwipeSettleTime {
             gestureKind = .swipe
         } else {
             lastCentroid = centroid
@@ -421,9 +476,10 @@ public final class SubsurfaceGestureRecognizer: @unchecked Sendable {
         phase newPhase: SubsurfaceGesturePhase,
         count: Int
     ) -> SubsurfaceGestureEvent? {
-        let centroid = SubsurfaceContactFilter.centroid(of: filtered)
-        let distance = SubsurfaceContactFilter.maxInterFingerDistance(of: filtered)
-        let angle = SubsurfaceContactFilter.interFingerAngle(of: filtered) ?? 0
+        let surfaceSize = activeSurfaceSize
+        let centroid = SubsurfaceContactFilter.centroid(of: filtered, in: surfaceSize)
+        let distance = SubsurfaceContactFilter.maxInterFingerDistance(of: filtered, in: surfaceSize)
+        let angle = SubsurfaceContactFilter.interFingerAngle(of: filtered, in: surfaceSize) ?? 0
         let now = Date.timeIntervalSinceReferenceDate
 
         phase = newPhase
@@ -450,6 +506,7 @@ public final class SubsurfaceGestureRecognizer: @unchecked Sendable {
             }
             resetState()
             boundSource = nil
+            boundSurfaceSize = nil
             inactivityDeadline = nil
         }
     }
@@ -472,7 +529,7 @@ public final class SubsurfaceGestureRecognizer: @unchecked Sendable {
                 x: centroid.x - originCentroid.x,
                 y: centroid.y - originCentroid.y
             )
-            // MT coords are y-up, so atan2(dy, dx) matches the rotation convention
+            // Positions are in y-up millimetres, so atan2(dy, dx) is the physical angle and matches the rotation convention
             // (positive = counterclockwise from +x).
             let swipeAngle = atan2(translation.y, translation.x)
             let swipeDistance = hypot(translation.x, translation.y)
@@ -564,6 +621,7 @@ public final class SubsurfaceGestureRecognizer: @unchecked Sendable {
         originCentroid = nil
         originDistance = nil
         originAngle = nil
+        originTimestamp = nil
         lastCentroid = nil
         lastDistance = nil
         lastAngle = nil

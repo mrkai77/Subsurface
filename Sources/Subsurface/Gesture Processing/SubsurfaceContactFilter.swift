@@ -29,16 +29,34 @@ public enum SubsurfaceContactFilter {
         contacts.filter { $0.contactState == .touching || $0.contactState == .making }
     }
 
-    /// Computes the centroid (average normalized position) of the given contacts.
+    /// Converts a contact's normalized position to millimetres on a surface of the given size.
     ///
-    /// - Parameter contacts: The contacts to average.
+    /// The origin is the surface's bottom-left corner, matching MultitouchSupport's y-up coordinates.
+    ///
+    /// - Parameters:
+    ///   - contact: The contact to convert.
+    ///   - surfaceSize: The touch surface's physical size in millimetres.
+    /// - Returns: The contact's position in millimetres.
+    public static func position(of contact: MTContact, in surfaceSize: CGSize) -> CGPoint {
+        CGPoint(
+            x: CGFloat(contact.normalizedVector.position.x) * surfaceSize.width,
+            y: CGFloat(contact.normalizedVector.position.y) * surfaceSize.height
+        )
+    }
+
+    /// Computes the centroid (average position) of the given contacts, in millimetres.
+    ///
+    /// - Parameters:
+    ///   - contacts: The contacts to average.
+    ///   - surfaceSize: The touch surface's physical size in millimetres.
     /// - Returns: The average position, or `.zero` if `contacts` is empty.
-    public static func centroid(of contacts: [MTContact]) -> CGPoint {
+    public static func centroid(of contacts: [MTContact], in surfaceSize: CGSize) -> CGPoint {
         guard !contacts.isEmpty else { return .zero }
 
         let sum = contacts.reduce(into: CGPoint.zero) { result, contact in
-            result.x += CGFloat(contact.normalizedVector.position.x)
-            result.y += CGFloat(contact.normalizedVector.position.y)
+            let point = position(of: contact, in: surfaceSize)
+            result.x += point.x
+            result.y += point.y
         }
 
         return CGPoint(
@@ -47,66 +65,45 @@ public enum SubsurfaceContactFilter {
         )
     }
 
-    /// Computes the euclidean distance between exactly two contacts' normalized positions.
+    /// Computes the euclidean distance between exactly two contacts, in millimetres.
     ///
-    /// - Parameter contacts: Exactly two contacts.
+    /// - Parameters:
+    ///   - contacts: Exactly two contacts.
+    ///   - surfaceSize: The touch surface's physical size in millimetres.
     /// - Returns: The distance between them, or `nil` if the count is not exactly 2.
-    public static func interFingerDistance(between contacts: [MTContact]) -> CGFloat? {
+    public static func interFingerDistance(between contacts: [MTContact], in surfaceSize: CGSize) -> CGFloat? {
         guard contacts.count == 2 else { return nil }
-
-        let p1 = contacts[0].normalizedVector.position
-        let p2 = contacts[1].normalizedVector.position
-
-        return hypot(
-            CGFloat(p2.x - p1.x),
-            CGFloat(p2.y - p1.y)
-        )
+        return distance(between: contacts[0], and: contacts[1], in: surfaceSize)
     }
 
-    /// Computes the maximum pairwise distance between any two contacts' normalized positions.
+    /// Computes the maximum pairwise distance between any two contacts, in millimetres.
     ///
     /// Supports any number of fingers (N >= 2).
     ///
-    /// - Parameter contacts: The contacts to measure.
+    /// - Parameters:
+    ///   - contacts: The contacts to measure.
+    ///   - surfaceSize: The touch surface's physical size in millimetres.
     /// - Returns: The largest distance between any pair, or `0` if fewer than 2 contacts.
-    public static func maxInterFingerDistance(of contacts: [MTContact]) -> CGFloat {
-        guard contacts.count >= 2 else { return 0 }
-
-        var maxDistance: CGFloat = 0
-
-        for i in 0 ..< contacts.count {
-            for j in (i + 1) ..< contacts.count {
-                let p1 = contacts[i].normalizedVector.position
-                let p2 = contacts[j].normalizedVector.position
-                let distance = hypot(
-                    CGFloat(p2.x - p1.x),
-                    CGFloat(p2.y - p1.y)
-                )
-                maxDistance = max(maxDistance, distance)
-            }
-        }
-
-        return maxDistance
+    public static func maxInterFingerDistance(of contacts: [MTContact], in surfaceSize: CGSize) -> CGFloat {
+        guard let (a, b) = farthestPair(of: contacts, in: surfaceSize) else { return 0 }
+        return distance(between: a, and: b, in: surfaceSize)
     }
 
-    /// Returns the pair of contacts that are farthest apart.
+    /// Returns the pair of contacts that are physically farthest apart.
     ///
-    /// - Parameter contacts: The contacts to search.
+    /// - Parameters:
+    ///   - contacts: The contacts to search.
+    ///   - surfaceSize: The touch surface's physical size in millimetres.
     /// - Returns: The two farthest contacts, or `nil` if fewer than 2.
-    static func farthestPair(of contacts: [MTContact]) -> (MTContact, MTContact)? {
+    static func farthestPair(of contacts: [MTContact], in surfaceSize: CGSize) -> (MTContact, MTContact)? {
         guard contacts.count >= 2 else { return nil }
 
-        var maxDistance: CGFloat = 0
+        var maxDistance: CGFloat = -1
         var bestPair: (MTContact, MTContact)?
 
         for i in 0 ..< contacts.count {
             for j in (i + 1) ..< contacts.count {
-                let p1 = contacts[i].normalizedVector.position
-                let p2 = contacts[j].normalizedVector.position
-                let distance = hypot(
-                    CGFloat(p2.x - p1.x),
-                    CGFloat(p2.y - p1.y)
-                )
+                let distance = distance(between: contacts[i], and: contacts[j], in: surfaceSize)
                 if distance > maxDistance {
                     maxDistance = distance
                     bestPair = (contacts[i], contacts[j])
@@ -117,18 +114,25 @@ public enum SubsurfaceContactFilter {
         return bestPair
     }
 
-    /// Computes the angle of the line between the two farthest-apart contacts.
+    /// Computes the angle of the line between the two physically farthest-apart contacts.
     ///
     /// For N > 2 contacts, the two farthest apart are used as the reference pair.
     ///
-    /// - Parameter contacts: The contacts to measure.
+    /// - Parameters:
+    ///   - contacts: The contacts to measure.
+    ///   - surfaceSize: The touch surface's physical size in millimetres.
     /// - Returns: The angle in radians, or `nil` if fewer than 2 contacts.
-    public static func interFingerAngle(of contacts: [MTContact]) -> CGFloat? {
-        guard let (a, b) = farthestPair(of: contacts) else { return nil }
+    public static func interFingerAngle(of contacts: [MTContact], in surfaceSize: CGSize) -> CGFloat? {
+        guard let (a, b) = farthestPair(of: contacts, in: surfaceSize) else { return nil }
 
-        let dx = CGFloat(b.normalizedVector.position.x - a.normalizedVector.position.x)
-        let dy = CGFloat(b.normalizedVector.position.y - a.normalizedVector.position.y)
+        let p1 = position(of: a, in: surfaceSize)
+        let p2 = position(of: b, in: surfaceSize)
+        return atan2(p2.y - p1.y, p2.x - p1.x)
+    }
 
-        return atan2(dy, dx)
+    private static func distance(between a: MTContact, and b: MTContact, in surfaceSize: CGSize) -> CGFloat {
+        let p1 = position(of: a, in: surfaceSize)
+        let p2 = position(of: b, in: surfaceSize)
+        return hypot(p2.x - p1.x, p2.y - p1.y)
     }
 }

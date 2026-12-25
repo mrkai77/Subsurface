@@ -88,14 +88,17 @@ for await event in recognizer.events(from: monitor) {
 
 The recognizer starts in a determining phase, then locks onto the first gesture that crosses its threshold. Magnify wins first, then rotation, then swipe. Pass `recognizedGestureTypes` to restrict disambiguation to the gesture kinds your app supports, such as `[.swipe, .magnify]`. By default, once macOS recognizes a gesture, it lets the user lift or add fingers and continue the same gesture as long as at least two fingers remain on the surface. Subsurface matches that sticky behavior; set `requiresExactFingerCountToContinue` to `true` if a resolved gesture should end as soon as the active finger count differs from `fingerCount`.
 
-You can tune the thresholds directly:
+Gesture geometry is measured in millimetres on the device's physical surface, so thresholds mean the same distance on every axis and every trackpad. Swipe defaults match macOS: 1.5 mm for two fingers and 3 mm for three or more, once the required fingers have been down for 20, 28 or 44 ms (two, three, or four or more fingers). You can tune the thresholds directly:
 
 ```swift
-recognizer.minimumSwipeTranslation = 0.08
-recognizer.minimumMagnificationDistance = 0.1
-recognizer.minimumRotation = 0.15
+recognizer.minimumSwipeDistance = 3 // mm
+recognizer.minimumSwipeSettleTime = 0.028 // seconds
+recognizer.minimumMagnificationDistance = 5 // mm
+recognizer.minimumRotation = 0.15 // radians
 recognizer.inactivityTimeout = .milliseconds(250)
 ```
+
+For contact streams that don't come from a `SubsurfaceDevice` or `SubsurfaceMonitor`, set `recognizer.surfaceSize` to the surface's size in millimetres.
 
 ### Haptic Feedback
 

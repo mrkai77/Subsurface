@@ -11,7 +11,7 @@ import Testing
 struct MagnifyGestureTests {
     @Test("Magnify outward gesture detected when fingers move apart")
     func magnifyOutward() {
-        let recognizer = SubsurfaceGestureRecognizer(fingerCount: 2)
+        let recognizer = ContactFactory.recognizer(fingerCount: 2)
 
         let origin = ContactFactory.twoFingers(p1: (x: 0.45, y: 0.5), p2: (x: 0.55, y: 0.5))
         _ = recognizer.process(contacts: origin)
@@ -29,7 +29,7 @@ struct MagnifyGestureTests {
 
     @Test("Magnify reports current and origin inter-finger distance")
     func magnifyDistance() {
-        let recognizer = SubsurfaceGestureRecognizer(fingerCount: 2)
+        let recognizer = ContactFactory.recognizer(fingerCount: 2)
 
         let origin = ContactFactory.twoFingers(p1: (x: 0.4, y: 0.5), p2: (x: 0.6, y: 0.5))
         _ = recognizer.process(contacts: origin)
@@ -38,8 +38,8 @@ struct MagnifyGestureTests {
         let result = recognizer.process(contacts: outward)
 
         if case let .magnify(magnify) = result {
-            #expect(abs(magnify.originDistance - 0.2) < 0.01)
-            #expect(abs(magnify.distance - 0.4) < 0.01)
+            #expect(abs(magnify.originDistance - 20) < 0.01)
+            #expect(abs(magnify.distance - 40) < 0.01)
         } else {
             Issue.record("Expected magnify event")
         }
@@ -47,7 +47,7 @@ struct MagnifyGestureTests {
 
     @Test("Magnify takes priority over swipe when both thresholds exceeded")
     func magnifyPriorityOverSwipe() {
-        let recognizer = SubsurfaceGestureRecognizer(fingerCount: 2)
+        let recognizer = ContactFactory.recognizer(fingerCount: 2)
 
         let origin = ContactFactory.twoFingers(p1: (x: 0.45, y: 0.5), p2: (x: 0.55, y: 0.5))
         _ = recognizer.process(contacts: origin)
@@ -64,7 +64,7 @@ struct MagnifyGestureTests {
 
     @Test("Magnify below threshold does not trigger")
     func magnifyBelowThreshold() {
-        let recognizer = SubsurfaceGestureRecognizer(fingerCount: 2)
+        let recognizer = ContactFactory.recognizer(fingerCount: 2)
 
         let origin = ContactFactory.twoFingers(p1: (x: 0.45, y: 0.5), p2: (x: 0.55, y: 0.5))
         _ = recognizer.process(contacts: origin)
@@ -76,21 +76,21 @@ struct MagnifyGestureTests {
 
     @Test("Magnify inward detected when distance shrinks below origin")
     func magnifyInward() {
-        let recognizer = SubsurfaceGestureRecognizer(fingerCount: 2)
+        let recognizer = ContactFactory.recognizer(fingerCount: 2)
 
-        // Origin: fingers far apart (distance = 0.4)
+        // Origin: fingers far apart (distance = 40 mm)
         let origin = ContactFactory.twoFingers(p1: (x: 0.3, y: 0.5), p2: (x: 0.7, y: 0.5))
         _ = recognizer.process(contacts: origin)
 
-        // Squeeze fingers together (distance = 0.2, delta = -0.2 > threshold)
+        // Squeeze fingers together (distance = 20 mm, delta = -20 mm > threshold)
         let squeeze = ContactFactory.twoFingers(p1: (x: 0.4, y: 0.5), p2: (x: 0.6, y: 0.5))
         let result = recognizer.process(contacts: squeeze)
 
         if case let .magnify(magnify) = result {
             #expect(magnify.phase == .began)
             #expect(magnify.distance < magnify.originDistance)
-            #expect(abs(magnify.originDistance - 0.4) < 0.01)
-            #expect(abs(magnify.distance - 0.2) < 0.01)
+            #expect(abs(magnify.originDistance - 40) < 0.01)
+            #expect(abs(magnify.distance - 20) < 0.01)
         } else {
             Issue.record("Expected magnify event for inward gesture, got \(String(describing: result))")
         }
@@ -98,7 +98,7 @@ struct MagnifyGestureTests {
 
     @Test("Continued magnify emits changed events")
     func magnifyChanged() {
-        let recognizer = SubsurfaceGestureRecognizer(fingerCount: 2)
+        let recognizer = ContactFactory.recognizer(fingerCount: 2)
 
         let origin = ContactFactory.twoFingers(p1: (x: 0.45, y: 0.5), p2: (x: 0.55, y: 0.5))
         _ = recognizer.process(contacts: origin)
